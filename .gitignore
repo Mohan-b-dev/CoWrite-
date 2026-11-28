@@ -1,0 +1,11 @@
+# Java and Spring Boot
+backend/target/
+backend/data/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Local tooling
+.maven/
