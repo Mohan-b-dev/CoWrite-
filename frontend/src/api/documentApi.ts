@@ -18,6 +18,13 @@ export type Collaborator = {
 
 const API = "/api";
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request(path: string, options: RequestInit = {}) {
   const token = localStorage.getItem("token");
   const response = await fetch(`${API}${path}`, {
@@ -38,7 +45,7 @@ async function request(path: string, options: RequestInit = {}) {
       const body = await response.json();
       message = body.message || message;
     } catch {}
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
   if (response.status === 204) return null;
   return response.json();
@@ -58,8 +65,8 @@ export const documentApi = {
   create: (title: string, content = "") =>
     request("/documents", { method: "POST", body: JSON.stringify({ title, content }) }),
   get: (id: number): Promise<DocumentItem> => request(`/documents/${id}`),
-  update: (id: number, title: string, content: string) =>
-    request(`/documents/${id}`, { method: "PUT", body: JSON.stringify({ title, content }) }),
+  update: (id: number, title: string, content: string, version: number) =>
+    request(`/documents/${id}`, { method: "PUT", body: JSON.stringify({ title, content, version }) }),
   remove: (id: number) =>
     request(`/documents/${id}`, { method: "DELETE" }),
   share: (id: number, email: string) =>

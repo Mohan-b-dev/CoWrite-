@@ -6,6 +6,7 @@ import com.example.docs.entity.Document;
 import com.example.docs.entity.User;
 import com.example.docs.exception.PermissionDeniedException;
 import com.example.docs.exception.ResourceNotFoundException;
+import com.example.docs.exception.DocumentConflictException;
 import com.example.docs.mapper.Mapper;
 import com.example.docs.repository.DocumentRepository;
 import com.example.docs.repository.UserRepository;
@@ -72,6 +73,9 @@ public class DocumentService {
         User user = requireUser(email);
         Document document = documentRepository.findByIdWithAccess(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Document not found"));
+        if (dto.getVersion() > 0 && dto.getVersion() != document.getVersion()) {
+            throw new DocumentConflictException("This document changed elsewhere. Review the latest version before saving.");
+        }
         if (!document.getOwnerId().equals(user.getId())
                 && (document.getCollaborators() == null
                 || document.getCollaborators().stream().noneMatch(collaborator -> collaborator.getId().equals(user.getId())))) {

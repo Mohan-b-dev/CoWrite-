@@ -3,7 +3,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { useNavigate, useParams } from "react-router-dom";
-import { Collaborator, documentApi } from "../api/documentApi";
+import { ApiError, Collaborator, documentApi } from "../api/documentApi";
 
 function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, (character) => {
@@ -41,6 +41,8 @@ export default function DocumentEditor() {
   const [title, setTitle] = useState("Untitled Document");
   const [content, setContent] = useState("");
   const [status, setStatus] = useState("");
+  const [liveStatus, setLiveStatus] = useState("Connecting…");
+  const [hasConflict, setHasConflict] = useState(false);
   const [shareEmail, setShareEmail] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
@@ -49,8 +51,14 @@ export default function DocumentEditor() {
   const [shareError, setShareError] = useState("");
   const documentId = Number(id);
   const timer = useRef<number | null>(null);
-  const saveRef = useRef<(nextTitle: string, nextContent: string) => Promise<void>>(async () => {});
+  const saveRef = useRef<(nextTitle: string, nextContent: string, revision: number) => Promise<void>>(async () => {});
   const titleRef = useRef(title);
+  const contentRef = useRef(content);
+  const versionRef = useRef<number | null>(null);
+  const editRevisionRef = useRef(0);
+  const dirtyRef = useRef(false);
+  const savingRef = useRef(false);
+  const remoteSnapshotRef = useRef<{ version: number; title: string; content: string } | null>(null);
 
   const editor = useEditor({
     extensions: [
@@ -58,15 +66,19 @@ export default function DocumentEditor() {
       Placeholder.configure({ placeholder: "Start writing your next big idea…" }),
     ],
     content: "",
+    editable: false,
     immediatelyRender: false,
     editorProps: { attributes: { class: "ProseMirror" } },
     onUpdate: ({ editor: currentEditor }) => {
       const nextContent = currentEditor.getHTML();
       setContent(nextContent);
+      contentRef.current = nextContent;
+      dirtyRef.current = true;
+      const revision = ++editRevisionRef.current;
       setStatus("Unsaved changes");
       window.clearTimeout(timer.current ?? undefined);
       timer.current = window.setTimeout(() => {
-        void saveRef.current(titleRef.current, nextContent);
+        void saveRef.current(titleRef.current, nextContent, revision);
       }, 800);
     },
   });
@@ -80,28 +92,138 @@ export default function DocumentEditor() {
         titleRef.current = document.title;
         const html = toEditorHtml(document.content || "");
         setContent(html);
+        contentRef.current = html;
+        versionRef.current = document.version;
+        dirtyRef.current = false;
         editor.commands.setContent(html, { emitUpdate: false });
+        editor.setEditable(true);
+        setLiveStatus("Live sync on");
         return documentApi.collaborators(documentId);
       })
       .then(setCollaborators)
       .catch((error) => setStatus(error instanceof Error ? error.message : "Could not load document"));
   }, [documentId, editor]);
 
-  const save = async (nextTitle: string, nextContent: string) => {
+  useEffect(() => {
+    if (!Number.isFinite(documentId) || !editor) return;
+    let active = true;
+    let polling = false;
+    const pollForChanges = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const remote = await documentApi.get(documentId);
+        if (!active || versionRef.current === null || remote.version <= versionRef.current) return;
+        const snapshot = {
+          version: remote.version,
+          title: remote.title,
+          content: toEditorHtml(remote.content || ""),
+        };
+        if (dirtyRef.current) {
+          remoteSnapshotRef.current = snapshot;
+          setHasConflict(true);
+          setLiveStatus("Changes from a collaborator need review");
+          return;
+        }
+        titleRef.current = snapshot.title;
+        contentRef.current = snapshot.content;
+        versionRef.current = snapshot.version;
+        setTitle(snapshot.title);
+        setContent(snapshot.content);
+        editor.commands.setContent(snapshot.content, { emitUpdate: false });
+        setLiveStatus("Updated just now");
+      } catch {
+        if (active) setLiveStatus("Offline · retrying");
+      } finally {
+        polling = false;
+      }
+    };
+    const interval = window.setInterval(() => void pollForChanges(), 2000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [documentId, editor]);
+
+  const save = async (nextTitle: string, nextContent: string, revision: number) => {
     if (!Number.isFinite(documentId)) return;
+    if (versionRef.current === null) {
+      setStatus("Document is still loading");
+      return;
+    }
+    if (savingRef.current) {
+      window.clearTimeout(timer.current ?? undefined);
+      timer.current = window.setTimeout(() => {
+        void saveRef.current(titleRef.current, contentRef.current, editRevisionRef.current);
+      }, 100);
+      return;
+    }
+    savingRef.current = true;
     setStatus("Saving…");
     try {
-      const document = await documentApi.update(documentId, nextTitle, nextContent);
-      setStatus(`All changes saved · v${document.version}`);
+      const document = await documentApi.update(documentId, nextTitle, nextContent, versionRef.current);
+      versionRef.current = document.version;
+      if (revision === editRevisionRef.current) {
+        dirtyRef.current = false;
+        if (remoteSnapshotRef.current && remoteSnapshotRef.current.version <= document.version) {
+          remoteSnapshotRef.current = null;
+          setHasConflict(false);
+          setLiveStatus("Live sync on");
+        }
+        setStatus(`All changes saved · v${document.version}`);
+      } else {
+        window.clearTimeout(timer.current ?? undefined);
+        timer.current = window.setTimeout(() => {
+          void saveRef.current(titleRef.current, contentRef.current, editRevisionRef.current);
+        }, 50);
+      }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setHasConflict(true);
+        setLiveStatus("Changes from a collaborator need review");
+      }
       setStatus(error instanceof Error ? error.message : "Save failed");
+    } finally {
+      savingRef.current = false;
     }
   };
   saveRef.current = save;
 
   useEffect(() => () => window.clearTimeout(timer.current ?? undefined), []);
 
-  const saveDocument = () => save(title, editor?.getHTML() ?? content);
+  const saveDocument = () => {
+    window.clearTimeout(timer.current ?? undefined);
+    return save(titleRef.current, contentRef.current, editRevisionRef.current);
+  };
+
+  const loadRemoteVersion = () => {
+    const remote = remoteSnapshotRef.current;
+    if (!remote || !editor) return;
+    titleRef.current = remote.title;
+    contentRef.current = remote.content;
+    versionRef.current = remote.version;
+    dirtyRef.current = false;
+    editRevisionRef.current += 1;
+    setTitle(remote.title);
+    setContent(remote.content);
+    editor.commands.setContent(remote.content, { emitUpdate: false });
+    remoteSnapshotRef.current = null;
+    setHasConflict(false);
+    setLiveStatus("Live sync on");
+    setStatus("Loaded the latest version");
+  };
+
+  const keepLocalVersion = () => {
+    const remote = remoteSnapshotRef.current;
+    if (!remote) return;
+    versionRef.current = remote.version;
+    remoteSnapshotRef.current = null;
+    dirtyRef.current = true;
+    const revision = ++editRevisionRef.current;
+    setHasConflict(false);
+    setLiveStatus("Saving your version…");
+    void saveRef.current(titleRef.current, contentRef.current, revision);
+  };
 
   const share = async () => {
     if (!shareEmail.trim()) return;
@@ -155,8 +277,16 @@ export default function DocumentEditor() {
           value={title}
           aria-label="Document title"
           onChange={(event) => {
-            setTitle(event.target.value);
-            titleRef.current = event.target.value;
+            const nextTitle = event.target.value;
+            setTitle(nextTitle);
+            titleRef.current = nextTitle;
+            dirtyRef.current = true;
+            const revision = ++editRevisionRef.current;
+            setStatus("Unsaved changes");
+            window.clearTimeout(timer.current ?? undefined);
+            timer.current = window.setTimeout(() => {
+              void saveRef.current(nextTitle, contentRef.current, revision);
+            }, 800);
           }}
           onBlur={() => void saveDocument()}
           onKeyDown={(event) => {
@@ -165,7 +295,7 @@ export default function DocumentEditor() {
             }
           }}
         />
-        <button onClick={() => void saveDocument()}>Save</button>
+        <button onClick={() => void saveDocument()} disabled={hasConflict}>Save</button>
       </div>
       <div className="editor-subbar">
         <div className="collaborator-stack" aria-label={`${collaborators.length} collaborators`}>
@@ -178,6 +308,9 @@ export default function DocumentEditor() {
           {collaborators.length === 0 && <span className="status">Only you can see this document</span>}
         </div>
         <div className="editor-subbar-actions">
+          <span className={`live-status ${liveStatus.startsWith("Offline") ? "is-offline" : ""}`}>
+            <span className="live-dot" />{liveStatus}
+          </span>
           <span className="status" role="status">{status}</span>
           {isOwner && (
             <button className="secondary" onClick={() => setShareOpen(true)}>Share</button>
@@ -185,6 +318,15 @@ export default function DocumentEditor() {
         </div>
       </div>
       <div className="editor-workspace">
+        {hasConflict && (
+          <div className="conflict-banner" role="alert">
+            <div><strong>Someone else updated this document.</strong><span>Your edits are safe. Choose which version to use.</span></div>
+            <div className="conflict-actions">
+              <button className="secondary" onClick={loadRemoteVersion}>Load latest</button>
+              <button onClick={keepLocalVersion}>Keep mine</button>
+            </div>
+          </div>
+        )}
         <div className="format-toolbar" role="toolbar" aria-label="Text formatting">
           {format("Bold", editor?.isActive("bold") ?? false, () => editor?.chain().focus().toggleBold().run())}
           {format("Italic", editor?.isActive("italic") ?? false, () => editor?.chain().focus().toggleItalic().run())}
