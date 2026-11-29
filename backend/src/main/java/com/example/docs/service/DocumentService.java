@@ -9,6 +9,7 @@ import com.example.docs.exception.ResourceNotFoundException;
 import com.example.docs.exception.DocumentConflictException;
 import com.example.docs.mapper.Mapper;
 import com.example.docs.repository.DocumentRepository;
+import com.example.docs.repository.DocumentCollaborationUpdateRepository;
 import com.example.docs.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,10 +22,14 @@ import java.util.List;
 public class DocumentService {
 
     private final DocumentRepository documentRepository;
+    private final DocumentCollaborationUpdateRepository collaborationUpdateRepository;
     private final UserRepository userRepository;
     private final Mapper mapper;
-    public DocumentService(DocumentRepository documentRepository, UserRepository userRepository, Mapper mapper) {
+    public DocumentService(DocumentRepository documentRepository,
+                           DocumentCollaborationUpdateRepository collaborationUpdateRepository,
+                           UserRepository userRepository, Mapper mapper) {
         this.documentRepository = documentRepository;
+        this.collaborationUpdateRepository = collaborationUpdateRepository;
         this.userRepository = userRepository;
         this.mapper = mapper;
     }
@@ -47,6 +52,7 @@ public class DocumentService {
         return mapper.toDocumentDTO(documentRepository.save(document), user);
     }
 
+    @Transactional(readOnly = true)
     public DocumentDTO get(Long id, String email) {
         User user = requireUser(email);
         Document document = documentRepository.findByIdWithAccess(id, user.getId())
@@ -96,6 +102,7 @@ public class DocumentService {
         if (!document.getOwnerId().equals(user.getId())) {
             throw new PermissionDeniedException("Only the owner can delete this document");
         }
+        collaborationUpdateRepository.deleteByDocumentId(id);
         documentRepository.delete(document);
     }
 

@@ -120,12 +120,6 @@ a { color: var(--accent); }
 .live-status { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: 11px; white-space: nowrap; }
 .live-status.is-offline { color: var(--danger); }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent); }
-.conflict-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 17px; border-bottom: 1px solid #f1d9a8; background: #fff9eb; color: #704f0b; }
-.conflict-banner strong, .conflict-banner span { display: block; }
-.conflict-banner strong { font-size: 12px; }
-.conflict-banner span { margin-top: 3px; font-size: 11px; }
-.conflict-actions { display: flex; gap: 7px; white-space: nowrap; }
-.conflict-actions button { padding: 7px 10px; font-size: 11px; }
 .collaborator-stack { display: flex; align-items: center; }
 .collaborator-avatar { width: 31px; height: 31px; display: inline-grid; flex: 0 0 auto; place-items: center; margin-left: -5px; border: 2px solid var(--surface); border-radius: 50%; background: #e7eaff; color: #5368e8; font-size: 11px; font-weight: 800; }
 .collaborator-avatar:first-child { margin-left: 0; }
@@ -218,7 +212,6 @@ a { color: var(--accent); }
 :root[data-theme="dark"] .format-button.is-active { border-color: #424a76; background: #292f50; color: #c0c7ff; }
 :root[data-theme="dark"] .format-button:hover { background: #292f50; color: #c0c7ff; }
 :root[data-theme="dark"] .share-modal .error { border-color: #673943; color: #ffabb4; }
-:root[data-theme="dark"] .conflict-banner { border-color: #66542e; background: #30291d; color: #f1d084; }
 :root[data-theme="dark"] button:not(.secondary):not(.danger):not(.format-button):not(.sidebar-link) { background: #4b5fcf; }
 :root[data-theme="dark"] button:not(.secondary):not(.danger):not(.format-button):not(.sidebar-link):hover { background: #5b70e2; }
 
@@ -240,9 +233,6 @@ a { color: var(--accent); }
   .editor-subbar-actions { width: 100%; justify-content: space-between; }
   .live-status { white-space: normal; }
   .share-modal { padding: 20px; }
-  .conflict-banner { align-items: flex-start; flex-direction: column; }
-  .conflict-actions { width: 100%; }
-  .conflict-actions button { flex: 1; }
   .rich-editor .ProseMirror { min-height: 65vh; padding: 20px; }
   .format-toolbar { padding: 8px; gap: 3px; }
   .format-button { padding: 6px; font-size: 10px; }

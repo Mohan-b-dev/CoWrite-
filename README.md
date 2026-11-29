@@ -28,3 +28,5 @@ npm run dev
 Open http://localhost:5173. The backend runs on http://localhost:8080 and stores local data in an H2 database under `backend/data`.
 
 Create an account in the app to start using documents.
+
+Documents autosave and synchronize collaborator edits in real time. Yjs merges concurrent edits so collaborators do not have to choose which draft to keep.

@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import Collaboration from "@tiptap/extension-collaboration";
+import * as Y from "yjs";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, Collaborator, documentApi } from "../api/documentApi";
+import { connectDocumentSync } from "../collaboration/documentSync";
 
 function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, (character) => {
@@ -42,7 +45,8 @@ export default function DocumentEditor() {
   const [content, setContent] = useState("");
   const [status, setStatus] = useState("");
   const [liveStatus, setLiveStatus] = useState("Connecting…");
-  const [hasConflict, setHasConflict] = useState(false);
+  const [loadedDocumentId, setLoadedDocumentId] = useState<number | null>(null);
+  const [syncReady, setSyncReady] = useState(false);
   const [shareEmail, setShareEmail] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
@@ -50,6 +54,7 @@ export default function DocumentEditor() {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState("");
   const documentId = Number(id);
+  const ydoc = useMemo(() => new Y.Doc(), [documentId]);
   const timer = useRef<number | null>(null);
   const saveRef = useRef<(nextTitle: string, nextContent: string, revision: number) => Promise<void>>(async () => {});
   const titleRef = useRef(title);
@@ -58,12 +63,12 @@ export default function DocumentEditor() {
   const editRevisionRef = useRef(0);
   const dirtyRef = useRef(false);
   const savingRef = useRef(false);
-  const remoteSnapshotRef = useRef<{ version: number; title: string; content: string } | null>(null);
 
   const editor = useEditor({
     extensions: [
-      StarterKit,
+      StarterKit.configure({ undoRedo: false }),
       Placeholder.configure({ placeholder: "Start writing your next big idea…" }),
+      Collaboration.configure({ document: ydoc }),
     ],
     content: "",
     editable: false,
@@ -81,70 +86,86 @@ export default function DocumentEditor() {
         void saveRef.current(titleRef.current, nextContent, revision);
       }, 800);
     },
-  });
+  }, [ydoc]);
 
   useEffect(() => {
     if (!Number.isFinite(documentId) || !editor) return;
+    setLoadedDocumentId(null);
+    setSyncReady(false);
     documentApi.get(documentId)
       .then((document) => {
         setTitle(document.title);
         setIsOwner(document.ownerId === getCurrentUserId());
         titleRef.current = document.title;
-        const html = toEditorHtml(document.content || "");
-        setContent(html);
-        contentRef.current = html;
+        setContent("");
+        contentRef.current = "";
         versionRef.current = document.version;
         dirtyRef.current = false;
-        editor.commands.setContent(html, { emitUpdate: false });
-        editor.setEditable(true);
-        setLiveStatus("Live sync on");
         return documentApi.collaborators(documentId);
       })
-      .then(setCollaborators)
+      .then((entries) => {
+        setCollaborators(entries);
+        setLoadedDocumentId(documentId);
+      })
       .catch((error) => setStatus(error instanceof Error ? error.message : "Could not load document"));
   }, [documentId, editor]);
 
   useEffect(() => {
-    if (!Number.isFinite(documentId) || !editor) return;
-    let active = true;
-    let polling = false;
-    const pollForChanges = async () => {
-      if (polling) return;
-      polling = true;
-      try {
-        const remote = await documentApi.get(documentId);
-        if (!active || versionRef.current === null || remote.version <= versionRef.current) return;
-        const snapshot = {
-          version: remote.version,
-          title: remote.title,
-          content: toEditorHtml(remote.content || ""),
-        };
-        if (dirtyRef.current) {
-          remoteSnapshotRef.current = snapshot;
-          setHasConflict(true);
-          setLiveStatus("Changes from a collaborator need review");
-          return;
+    if (loadedDocumentId !== documentId || !editor) return;
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setLiveStatus("Offline · sign in to sync");
+      return;
+    }
+
+    editor.setEditable(false);
+    const metadata = ydoc.getMap<unknown>("metadata");
+    const sync = connectDocumentSync(ydoc, documentId, token, {
+      onBootstrap: (initialTitle, initialContent) => {
+        if (!metadata.has("title")) metadata.set("title", initialTitle);
+        editor.commands.setContent(toEditorHtml(initialContent || ""));
+      },
+      onReady: () => {
+        editor.setEditable(true);
+        setSyncReady(true);
+        setLiveStatus("Live sync on");
+      },
+      onStatus: (nextStatus) => {
+        if (nextStatus !== "Live sync on") {
+          editor.setEditable(false);
+          setSyncReady(false);
         }
-        titleRef.current = snapshot.title;
-        contentRef.current = snapshot.content;
-        versionRef.current = snapshot.version;
-        setTitle(snapshot.title);
-        setContent(snapshot.content);
-        editor.commands.setContent(snapshot.content, { emitUpdate: false });
-        setLiveStatus("Updated just now");
-        setStatus(`Updated by a collaborator · v${snapshot.version}`);
-      } catch {
-        if (active) setLiveStatus("Offline · retrying");
-      } finally {
-        polling = false;
-      }
-    };
-    const interval = window.setInterval(() => void pollForChanges(), 2000);
+        setLiveStatus(nextStatus);
+      },
+    });
+
     return () => {
-      active = false;
-      window.clearInterval(interval);
+      sync();
+      editor.setEditable(false);
     };
-  }, [documentId, editor]);
+  }, [documentId, editor, loadedDocumentId, ydoc]);
+
+  useEffect(() => {
+    const metadata = ydoc.getMap<unknown>("metadata");
+    const applyRemoteTitle = () => {
+      const remoteTitle = metadata.get("title");
+      if (typeof remoteTitle !== "string" || remoteTitle === titleRef.current) return;
+      titleRef.current = remoteTitle;
+      setTitle(remoteTitle);
+      dirtyRef.current = true;
+      const revision = ++editRevisionRef.current;
+      setStatus("Title updated by a collaborator");
+      window.clearTimeout(timer.current ?? undefined);
+      timer.current = window.setTimeout(() => {
+        void saveRef.current(remoteTitle, contentRef.current, revision);
+      }, 800);
+    };
+    metadata.observe(applyRemoteTitle);
+    applyRemoteTitle();
+    return () => metadata.unobserve(applyRemoteTitle);
+  }, [ydoc]);
+
+  useEffect(() => () => ydoc.destroy(), [ydoc]);
 
   const save = async (nextTitle: string, nextContent: string, revision: number) => {
     if (!Number.isFinite(documentId)) return;
@@ -163,14 +184,9 @@ export default function DocumentEditor() {
     setStatus("Saving…");
     try {
       const document = await documentApi.update(documentId, nextTitle, nextContent, versionRef.current);
-      versionRef.current = document.version;
+      versionRef.current = Math.max(versionRef.current, document.version);
       if (revision === editRevisionRef.current) {
         dirtyRef.current = false;
-        if (remoteSnapshotRef.current && remoteSnapshotRef.current.version <= document.version) {
-          remoteSnapshotRef.current = null;
-          setHasConflict(false);
-          setLiveStatus("Live sync on");
-        }
         setStatus(`All changes saved · v${document.version}`);
       } else {
         window.clearTimeout(timer.current ?? undefined);
@@ -180,50 +196,32 @@ export default function DocumentEditor() {
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        setHasConflict(true);
-        setLiveStatus("Changes from a collaborator need review");
+        setStatus("Saving the latest merged changes…");
+        try {
+          const latest = await documentApi.get(documentId);
+          versionRef.current = Math.max(versionRef.current ?? latest.version, latest.version);
+          window.clearTimeout(timer.current ?? undefined);
+          timer.current = window.setTimeout(() => {
+            void saveRef.current(titleRef.current, contentRef.current, editRevisionRef.current);
+          }, 100);
+        } catch (syncError) {
+          setLiveStatus("Offline · retrying");
+          setStatus(syncError instanceof Error ? syncError.message : "Could not sync changes");
+        }
+      } else {
+        setStatus(error instanceof Error ? error.message : "Save failed");
       }
-      setStatus(error instanceof Error ? error.message : "Save failed");
     } finally {
       savingRef.current = false;
     }
   };
   saveRef.current = save;
 
-  useEffect(() => () => window.clearTimeout(timer.current ?? undefined), []);
+  useEffect(() => () => window.clearTimeout(timer.current ?? undefined), [documentId]);
 
   const saveDocument = () => {
     window.clearTimeout(timer.current ?? undefined);
     return save(titleRef.current, contentRef.current, editRevisionRef.current);
-  };
-
-  const loadRemoteVersion = () => {
-    const remote = remoteSnapshotRef.current;
-    if (!remote || !editor) return;
-    titleRef.current = remote.title;
-    contentRef.current = remote.content;
-    versionRef.current = remote.version;
-    dirtyRef.current = false;
-    editRevisionRef.current += 1;
-    setTitle(remote.title);
-    setContent(remote.content);
-    editor.commands.setContent(remote.content, { emitUpdate: false });
-    remoteSnapshotRef.current = null;
-    setHasConflict(false);
-    setLiveStatus("Live sync on");
-    setStatus("Loaded the latest version");
-  };
-
-  const keepLocalVersion = () => {
-    const remote = remoteSnapshotRef.current;
-    if (!remote) return;
-    versionRef.current = remote.version;
-    remoteSnapshotRef.current = null;
-    dirtyRef.current = true;
-    const revision = ++editRevisionRef.current;
-    setHasConflict(false);
-    setLiveStatus("Saving your version…");
-    void saveRef.current(titleRef.current, contentRef.current, revision);
   };
 
   const share = async () => {
@@ -277,10 +275,12 @@ export default function DocumentEditor() {
           className="title-input"
           value={title}
           aria-label="Document title"
+          disabled={!syncReady}
           onChange={(event) => {
             const nextTitle = event.target.value;
             setTitle(nextTitle);
             titleRef.current = nextTitle;
+            ydoc.getMap("metadata").set("title", nextTitle);
             dirtyRef.current = true;
             const revision = ++editRevisionRef.current;
             setStatus("Unsaved changes");
@@ -295,7 +295,7 @@ export default function DocumentEditor() {
             }
           }}
         />
-        <button onClick={() => void saveDocument()} disabled={hasConflict}>Save</button>
+        <button onClick={() => void saveDocument()} disabled={!syncReady}>Save</button>
       </div>
       <div className="editor-subbar">
         <div className="collaborator-stack" aria-label={`${collaborators.length} collaborators`}>
@@ -318,15 +318,6 @@ export default function DocumentEditor() {
         </div>
       </div>
       <div className="editor-workspace">
-        {hasConflict && (
-          <div className="conflict-banner" role="alert">
-            <div><strong>Someone else updated this document.</strong><span>Your edits are safe. Choose which version to use.</span></div>
-            <div className="conflict-actions">
-              <button className="secondary" onClick={loadRemoteVersion}>Load latest</button>
-              <button onClick={keepLocalVersion}>Keep mine</button>
-            </div>
-          </div>
-        )}
         <div className="format-toolbar" role="toolbar" aria-label="Text formatting">
           {format("Bold", editor?.isActive("bold") ?? false, () => editor?.chain().focus().toggleBold().run())}
           {format("Italic", editor?.isActive("italic") ?? false, () => editor?.chain().focus().toggleItalic().run())}
