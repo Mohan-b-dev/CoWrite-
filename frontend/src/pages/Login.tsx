@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { authApi } from "../api/documentApi";
 
-export default function Login() {
+export default function Login({ onAuthenticated }: { onAuthenticated: () => void }) {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -14,6 +14,7 @@ export default function Login() {
       const result = await authApi.login(email, password);
       localStorage.setItem("token", result.token);
       localStorage.setItem("user", JSON.stringify(result.user));
+      onAuthenticated();
       navigate("/");
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Login failed");

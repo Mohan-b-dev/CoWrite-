@@ -132,6 +132,7 @@ export default function DocumentEditor() {
         setContent(snapshot.content);
         editor.commands.setContent(snapshot.content, { emitUpdate: false });
         setLiveStatus("Updated just now");
+        setStatus(`Updated by a collaborator · v${snapshot.version}`);
       } catch {
         if (active) setLiveStatus("Offline · retrying");
       } finally {
@@ -288,7 +289,6 @@ export default function DocumentEditor() {
               void saveRef.current(nextTitle, contentRef.current, revision);
             }, 800);
           }}
-          onBlur={() => void saveDocument()}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.currentTarget.blur();

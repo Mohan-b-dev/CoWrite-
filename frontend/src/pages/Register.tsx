@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { authApi } from "../api/documentApi";
 
-export default function Register() {
+export default function Register({ onAuthenticated }: { onAuthenticated: () => void }) {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -15,6 +15,7 @@ export default function Register() {
       const result = await authApi.register(name, email, password);
       localStorage.setItem("token", result.token);
       localStorage.setItem("user", JSON.stringify(result.user));
+      onAuthenticated();
       navigate("/");
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Registration failed");

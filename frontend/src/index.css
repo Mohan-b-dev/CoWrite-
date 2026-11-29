@@ -63,6 +63,7 @@ a { color: var(--accent); }
 
 .page { max-width: 1180px; margin: 0 auto; padding: 48px 28px 72px; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+.route-loading { max-width: 1180px; margin: 0 auto; padding: 48px 28px; color: var(--muted); }
 .eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .page h1, .page h2, .editor-page h1, .editor-page h2 { font-family: "Manrope", sans-serif; letter-spacing: -.7px; }
 .page h1 { margin: 0; font-size: clamp(29px, 4vw, 38px); line-height: 1.15; }

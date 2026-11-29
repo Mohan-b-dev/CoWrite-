@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
 import Dashboard from "./pages/Dashboard";
-import DocumentEditor from "./pages/DocumentEditor";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+
+const DocumentEditor = lazy(() => import("./pages/DocumentEditor"));
 
 const token = () => localStorage.getItem("token");
 
@@ -14,6 +15,7 @@ function Protected({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(token()));
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const savedTheme = localStorage.getItem("cowrite-theme");
     if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
@@ -32,7 +34,7 @@ function App() {
           <span className="brand-mark" aria-hidden="true">C</span>
           <span>CoWrite</span>
         </Link>
-        {token() && (
+        {isAuthenticated && (
           <div className="topbar-actions">
             <span className="topbar-caption">Your workspace</span>
             <button
@@ -48,6 +50,7 @@ function App() {
               onClick={() => {
                 localStorage.removeItem("token");
                 localStorage.removeItem("user");
+                setIsAuthenticated(false);
                 window.location.href = "/login";
               }}
             >
@@ -58,10 +61,19 @@ function App() {
       </nav>
       <main className="app-main">
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/login" element={<Login onAuthenticated={() => setIsAuthenticated(true)} />} />
+          <Route path="/register" element={<Register onAuthenticated={() => setIsAuthenticated(true)} />} />
           <Route path="/" element={<Protected><Dashboard /></Protected>} />
-          <Route path="/document/:id" element={<Protected><DocumentEditor /></Protected>} />
+          <Route
+            path="/document/:id"
+            element={
+              <Protected>
+                <Suspense fallback={<div className="route-loading" role="status">Opening your document…</div>}>
+                  <DocumentEditor />
+                </Suspense>
+              </Protected>
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
