@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { documentApi, DocumentItem } from "../api/documentApi";
 
+type DocumentFilter = "all" | "owned" | "shared";
+type DocumentSort = "updated-desc" | "updated-asc" | "title-asc";
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const [owned, setOwned] = useState<DocumentItem[]>([]);
@@ -10,6 +13,8 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState<DocumentFilter>("all");
+  const [sort, setSort] = useState<DocumentSort>("updated-desc");
 
   const load = async () => {
     setLoading(true);
@@ -54,16 +59,27 @@ export default function Dashboard() {
     }
   };
 
-  const matches = (document: DocumentItem) =>
-    document.title.toLowerCase().includes(search.toLowerCase());
+  const matches = (document: DocumentItem) => {
+    const query = search.trim().toLowerCase();
+    return !query || document.title.toLowerCase().includes(query)
+      || (document.ownerName || "").toLowerCase().includes(query);
+  };
+  const sorted = (documents: DocumentItem[]) => documents
+    .filter(matches)
+    .sort((a, b) => {
+      if (sort === "title-asc") return a.title.localeCompare(b.title);
+      const timeA = new Date(a.updatedAt).getTime();
+      const timeB = new Date(b.updatedAt).getTime();
+      return sort === "updated-asc" ? timeA - timeB : timeB - timeA;
+    });
 
   return (
     <div className="dashboard-layout">
       <aside className="dashboard-sidebar" aria-label="Workspace navigation">
         <p className="sidebar-label">WORKSPACE</p>
-        <a className="sidebar-link active" href="#my-documents"><span>▦</span> All documents</a>
-        <a className="sidebar-link" href="#my-documents"><span>▤</span> My documents <span className="sidebar-count">{owned.length}</span></a>
-        <a className="sidebar-link" href="#shared-documents"><span>↗</span> Shared with me <span className="sidebar-count">{shared.length}</span></a>
+        <button className={`sidebar-link ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}><span>▦</span> All documents</button>
+        <button className={`sidebar-link ${filter === "owned" ? "active" : ""}`} onClick={() => setFilter("owned")}><span>▤</span> My documents <span className="sidebar-count">{owned.length}</span></button>
+        <button className={`sidebar-link ${filter === "shared" ? "active" : ""}`} onClick={() => setFilter("shared")}><span>↗</span> Shared with me <span className="sidebar-count">{shared.length}</span></button>
         <div className="sidebar-tip">
           <span className="tip-mark">✦</span>
           <strong>A little progress adds up.</strong>
@@ -93,22 +109,41 @@ export default function Dashboard() {
           <div className="stat-card"><span className="stat-icon total-icon">✦</span><div><strong>{owned.length + shared.length}</strong><span>Total documents</span></div></div>
         </div>
 
-        <input
-          className="search"
-          placeholder="Search your documents..."
-          aria-label="Search documents"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="document-controls">
+          <input
+            className="search"
+            placeholder="Search by title or owner..."
+            aria-label="Search documents by title or owner"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <label className="sort-control">
+            <span>Sort by</span>
+            <select
+              aria-label="Sort documents"
+              value={sort}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (value === "updated-desc" || value === "updated-asc" || value === "title-asc") {
+                  setSort(value);
+                }
+              }}
+            >
+              <option value="updated-desc">Recently updated</option>
+              <option value="updated-asc">Least recent</option>
+              <option value="title-asc">Title A–Z</option>
+            </select>
+          </label>
+        </div>
 
-        <section id="my-documents" className="document-section">
+        {filter !== "shared" && <section id="my-documents" className="document-section">
           <div className="section-heading">
             <div><h2>My documents</h2><p>Documents you own and manage</p></div>
             <span className="section-count">{owned.length}</span>
           </div>
           {loading ? <p className="loading-state">Gathering your documents…</p> : (
             <div className="card-grid">
-              {owned.filter(matches).map((document) => (
+              {sorted(owned).map((document) => (
                 <article className="card" key={document.id}>
                   <span className="document-mark">DOC</span>
                   <h3>{document.title}</h3>
@@ -127,19 +162,19 @@ export default function Dashboard() {
                   <button onClick={create} disabled={creating}>Create your first document</button>
                 </div>
               )}
-              {owned.length > 0 && owned.filter(matches).length === 0 && <p className="muted">No owned documents match your search.</p>}
+              {owned.length > 0 && sorted(owned).length === 0 && <p className="muted">No owned documents match your search.</p>}
             </div>
           )}
-        </section>
+        </section>}
 
-        <section id="shared-documents" className="document-section">
+        {filter !== "owned" && <section id="shared-documents" className="document-section">
           <div className="section-heading">
             <div><h2>Shared with me</h2><p>Work your collaborators have shared</p></div>
             <span className="section-count">{shared.length}</span>
           </div>
           {loading ? <p className="loading-state">Loading shared documents…</p> : (
             <div className="card-grid">
-              {shared.filter(matches).map((document) => (
+              {sorted(shared).map((document) => (
                 <article className="card" key={document.id}>
                   <span className="document-mark shared-mark">SHARED</span>
                   <h3>{document.title}</h3>
@@ -148,10 +183,10 @@ export default function Dashboard() {
                 </article>
               ))}
               {shared.length === 0 && <p className="muted">Shared documents will appear here when someone invites you.</p>}
-              {shared.length > 0 && shared.filter(matches).length === 0 && <p className="muted">No shared documents match your search.</p>}
+              {shared.length > 0 && sorted(shared).length === 0 && <p className="muted">No shared documents match your search.</p>}
             </div>
           )}
-        </section>
+        </section>}
       </div>
     </div>
   );
