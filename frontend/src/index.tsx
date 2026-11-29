@@ -17,21 +17,27 @@ function App() {
   return (
     <BrowserRouter>
       <nav className="topbar">
-        <Link className="brand" to="/">Docs Clone</Link>
+        <Link className="brand" to="/">
+          <span className="brand-mark" aria-hidden="true">C</span>
+          <span>CoWrite</span>
+        </Link>
         {token() && (
-          <button
-            className="secondary"
-            onClick={() => {
-              localStorage.removeItem("token");
-              localStorage.removeItem("user");
-              window.location.href = "/login";
-            }}
-          >
-            Logout
-          </button>
+          <div className="topbar-actions">
+            <span className="topbar-caption">Your workspace</span>
+            <button
+              className="secondary"
+              onClick={() => {
+                localStorage.removeItem("token");
+                localStorage.removeItem("user");
+                window.location.href = "/login";
+              }}
+            >
+              Log out
+            </button>
+          </div>
         )}
       </nav>
-      <main>
+      <main className="app-main">
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
