@@ -1,6 +1,7 @@
 package com.example.docs.controller;
 
 import com.example.docs.dto.DocumentDTO;
+import com.example.docs.dto.UserDTO;
 import com.example.docs.service.DocumentService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -54,5 +55,17 @@ public class DocumentController {
     public DocumentDTO share(@PathVariable Long id, @RequestBody Map<String, String> body,
                              Authentication authentication) {
         return documentService.share(id, body.get("email"), authentication.getName());
+    }
+
+    @GetMapping("/{id}/share")
+    public List<UserDTO> collaborators(@PathVariable Long id, Authentication authentication) {
+        return documentService.listCollaborators(id, authentication.getName());
+    }
+
+    @DeleteMapping("/{id}/share/{userId}")
+    public ResponseEntity<Void> removeCollaborator(@PathVariable Long id, @PathVariable Long userId,
+                                                    Authentication authentication) {
+        documentService.removeCollaborator(id, userId, authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 }

@@ -1,6 +1,7 @@
 package com.example.docs.service;
 
 import com.example.docs.dto.DocumentDTO;
+import com.example.docs.dto.UserDTO;
 import com.example.docs.entity.Document;
 import com.example.docs.entity.User;
 import com.example.docs.exception.PermissionDeniedException;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -109,5 +111,33 @@ public class DocumentService {
         document.getCollaborators().add(collaborator);
         document.setUpdatedAt(LocalDateTime.now());
         return mapper.toDocumentDTO(documentRepository.save(document), owner);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserDTO> listCollaborators(Long id, String email) {
+        User user = requireUser(email);
+        Document document = documentRepository.findByIdWithAccess(id, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Document not found"));
+        if (document.getCollaborators() == null) return List.of();
+        return document.getCollaborators().stream()
+                .map(mapper::toDTO)
+                .sorted(Comparator.comparing(UserDTO::getName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    @Transactional
+    public void removeCollaborator(Long id, Long collaboratorId, String email) {
+        User owner = requireUser(email);
+        Document document = documentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Document not found"));
+        if (!document.getOwnerId().equals(owner.getId())) {
+            throw new PermissionDeniedException("Only the owner can remove collaborators");
+        }
+        if (document.getCollaborators() == null
+                || !document.getCollaborators().removeIf(user -> user.getId().equals(collaboratorId))) {
+            throw new ResourceNotFoundException("Collaborator not found");
+        }
+        document.setUpdatedAt(LocalDateTime.now());
+        documentRepository.save(document);
     }
 }

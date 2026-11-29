@@ -9,6 +9,13 @@ export type DocumentItem = {
   ownerName: string;
 };
 
+export type Collaborator = {
+  id: number;
+  name: string;
+  email: string;
+  profileImage: string | null;
+};
+
 const API = "/api";
 
 async function request(path: string, options: RequestInit = {}) {
@@ -57,4 +64,8 @@ export const documentApi = {
     request(`/documents/${id}`, { method: "DELETE" }),
   share: (id: number, email: string) =>
     request(`/documents/${id}/share`, { method: "POST", body: JSON.stringify({ email }) }),
+  collaborators: (id: number): Promise<Collaborator[]> =>
+    request(`/documents/${id}/share`),
+  removeCollaborator: (id: number, userId: number) =>
+    request(`/documents/${id}/share/${userId}`, { method: "DELETE" }),
 };
