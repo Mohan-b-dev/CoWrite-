@@ -1,11 +1,7 @@
-# Java and Spring Boot
-backend/target/
-backend/data/
-
-# Node
-frontend/node_modules/
-frontend/dist/
-frontend/tsconfig.tsbuildinfo
-
 # Local tooling
 .maven/
+
+# Local project documentation
+/COMMIT-DATE-DEMO.md
+/PROJECT_GUIDE.md
+/PROJECT_GUIDE.pdf
